@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-envoy
+  namespace: envoy-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: app-envoy
+  template:
+    metadata:
+      labels:
+        app: app-envoy
+    spec:
+      containers:
+
+      # 🟦 Application container (s390x-safe)
+      - name: app
+        image: registry.access.redhat.com/ubi8/ubi
+        command:
+          - /bin/sh
+          - -c
+          - |
+            echo "Starting test app..."
+
+            echo "⏳ Waiting for Envoy..."
+            until curl -s http://localhost:15001 >/dev/null 2>&1; do
+              echo "Envoy not ready..."
+              sleep 2
+            done
+
+            echo "✅ Envoy ready"
+
+            while true; do
+              echo "Calling Envoy..."
+              curl -s http://localhost:15001 || echo "Request failed"
+              sleep 5
+            done
+
+      # 🟩 Envoy sidecar
+      - name: envoy
+        image: quay.io/tonyfieit75/envoy:v1.29
+        command:
+          - /usr/local/bin/envoy
+        args:
+          - "-c"
+          - "/etc/envoy/envoy.yaml"
+          - "--log-level"
+          - "info"
+        ports:
+          - containerPort: 15001
+        volumeMounts:
+          - name: envoy-config
+            mountPath: /etc/envoy
+
+      volumes:
+        - name: envoy-config
+          configMap:
+            name: envoy-config
